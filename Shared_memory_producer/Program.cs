@@ -7,43 +7,34 @@ namespace Shared_memory_producer
 {
     class Program
     {
-        const int MaxMessages = 10000;
-        const int MessageLength = 512;
-        const int HeaderSize = 4;
-
         static void Main(string[] args)
         {
-            Console.Title = "ETW Client (Producer)";
+            Console.Title = "Inter-Process Connection (Producer)";
+            Console.WriteLine("Producer ishga tushdi... (To'xtatish uchun Ctrl+C bosing)");
 
-            long totalMemorySize = HeaderSize + (MaxMessages * MessageLength);
-            int count = 0;
-
-            using (MemoryMappedFile mmf = MemoryMappedFile.CreateOrOpen("DcEventBufferMap", totalMemorySize))
-            using (MemoryMappedViewAccessor accessor = mmf.CreateViewAccessor())
+            using (var producer = new RingBufferProducer())
             {
-                accessor.Write(0, 0);
-                int head = 0;
+                int count = 0;
+                bool isRunning = true;
 
-                while (true)
+                // Dastur to'xtatilganda xotirani xavfsiz tozalash
+                Console.CancelKeyPress += (sender, e) =>
+                {
+                    e.Cancel = true;
+                    isRunning = false;
+                };
+
+                while (isRunning)
                 {
                     count++;
-                    string logMessage = $"[ETW] ID: {count} | Vaqt: {DateTime.Now:HH:mm:ss.ffffff} | Tizim eventi muvaffaqiyatli ushlandi.";
-                    byte[] data = Encoding.UTF8.GetBytes(logMessage);
+                    string logMessage = $"[ETW] ID: {count} | Vaqt: {DateTime.Now:HH:mm:ss.ffffff} | Tizim eventi ushlandi.";
 
-                    if (data.Length > MessageLength - 4)
-                        throw new Exception("Xabar belgilangan o'lchamdan katta!");
-
-                    int slotIndex = head % MaxMessages;
-                    int memoryOffset = HeaderSize + (slotIndex * MessageLength);
-
-                    accessor.Write(memoryOffset, data.Length);
-                    accessor.WriteArray(memoryOffset + 4, data, 0, data.Length);
-
-                    head++;
-                    accessor.Write(0, head);
+                    producer.WriteMessage(logMessage);
 
                     Thread.SpinWait(1000);
                 }
+
+                Console.WriteLine("\nProducer xavfsiz to'xtatildi.");
             }
         }
     }

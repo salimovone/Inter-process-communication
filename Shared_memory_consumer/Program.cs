@@ -7,65 +7,54 @@ namespace Shared_memory_consumer
 {
     class Program
     {
-        const int MaxMessages = 10000;
-        const int MessageLength = 512;
-        const int HeaderSize = 4;
-
         static void Main(string[] args)
         {
-            Console.Title = "DC Event Tracer (Consumer)";
+            Console.Title = "Inter-Process Connection (Consumer)";
+            Console.WriteLine("Producer kutilmoqda... (To'xtatish uchun Ctrl+C bosing)");
 
-            MemoryMappedFile mmf = null;
-            while (mmf == null)
+            using (var consumer = new RingBufferConsumer())
             {
-                try { mmf = MemoryMappedFile.OpenExisting("DcEventBufferMap"); }
-                catch { Thread.Sleep(500); }
-            }
+                bool isRunning = true;
 
-            Console.WriteLine("Ulanish muvaffaqiyatli! Loglar o'qilmoqda...\n");
-
-            using (MemoryMappedViewAccessor accessor = mmf.CreateViewAccessor())
-            {
-                int localTail = accessor.ReadInt32(0);
-
-                int logCount = 0;
-
-                while (true)
+                // Dastur to'xtatilganda yopish signali
+                Console.CancelKeyPress += (sender, e) =>
                 {
-                    int currentHead = accessor.ReadInt32(0);
+                    e.Cancel = true;
+                    isRunning = false;
+                };
 
-                    if (localTail < currentHead)
-                    {
-                        if (currentHead - localTail > MaxMessages)
-                        {
-                            Console.ForegroundColor = ConsoleColor.Red;
-                            Console.WriteLine($"[OGOHLANTIRISH] Tiqilinch! {currentHead - localTail} ta log tashlab yuborildi.");
-                            Console.ResetColor();
-                            localTail = currentHead - MaxMessages;
-                        }
-
-                        int slotIndex = localTail % MaxMessages;
-                        int memoryOffset = HeaderSize + (slotIndex * MessageLength);
-
-                        int length = accessor.ReadInt32(memoryOffset);
-                        if (length > 0 && length <= MessageLength - 4)
-                        {
-                            byte[] buffer = new byte[length];
-                            accessor.ReadArray(memoryOffset + 4, buffer, 0, length);
-                            string logMessage = Encoding.UTF8.GetString(buffer);
-                            logCount++;
-
-                            if (logCount % 1000 == 0)
-                                Console.WriteLine($"[TRACER] {logMessage}");
-                        }
-
-                        localTail++;
-                    }
-                    else
-                    {
-                        Thread.SpinWait(100);
-                    }
+                // Producer ulanishini kutamiz
+                while (!consumer.TryConnect() && isRunning)
+                {
+                    Thread.Sleep(500);
                 }
+
+                if (!isRunning) return;
+
+                Console.WriteLine("Ulanish muvaffaqiyatli! Loglar o'qilmoqda...\n");
+
+                int totalRead = 0;
+
+                // Delegat orqali loglarni qabul qilib olamiz
+                consumer.Listen((message, dropCount) =>
+                {
+                    if (dropCount > 0)
+                    {
+                        Console.ForegroundColor = ConsoleColor.Red;
+                        Console.WriteLine($"[OGOHLANTIRISH] Tiqilinch! {dropCount} ta log tashlab yuborildi.");
+                        Console.ResetColor();
+                    }
+
+                    totalRead++;
+
+                    // Ekran qotib qolmasligi uchun har 1000 ta logda chiqarish
+                    if (totalRead % 1000 == 0)
+                    {
+                        Console.WriteLine($"[TRACER] {message}");
+                    }
+                }, ref isRunning);
+
+                Console.WriteLine("\nConsumer xavfsiz to'xtatildi.");
             }
         }
     }
