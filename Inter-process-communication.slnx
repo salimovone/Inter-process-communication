@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Shared_memory_consumer/Shared_memory_consumer.csproj" />
+  <Project Path="Shared_memory_producer/Shared_memory_producer.csproj" />
+</Solution>
